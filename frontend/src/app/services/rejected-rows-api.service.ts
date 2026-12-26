@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
+  ConflictingCodeGroupListResponse,
   RejectedRowListResponse,
   RejectedRowMvoSummaryDto,
   RejectedRowSortBy,
@@ -19,6 +20,14 @@ export interface RejectedRowsQueryParams {
   subaccount?: readonly string[];
   sortBy?: RejectedRowSortBy;
   sortDir?: RejectedRowSortDirection;
+}
+
+export interface ConflictingCodeGroupsQueryParams {
+  page: number;
+  pageSize: number;
+  search?: string;
+  mvo?: readonly string[];
+  subaccount?: readonly string[];
 }
 
 @Injectable({
@@ -67,6 +76,39 @@ export class RejectedRowsApiService {
     }
 
     return this.http.get<RejectedRowListResponse>(this.baseUrl, { params });
+  }
+
+  getConflictingCodeGroups(
+    query: ConflictingCodeGroupsQueryParams,
+  ): Observable<ConflictingCodeGroupListResponse> {
+    let params = new HttpParams()
+      .set('page', query.page.toString())
+      .set('pageSize', query.pageSize.toString());
+
+    const trimmedSearch = query.search?.trim();
+    if (trimmedSearch) {
+      params = params.set('search', trimmedSearch);
+    }
+
+    if (query.mvo) {
+      for (const value of query.mvo) {
+        const trimmed = value.trim();
+        if (trimmed) {
+          params = params.append('mvo', trimmed);
+        }
+      }
+    }
+
+    if (query.subaccount) {
+      for (const value of query.subaccount) {
+        const trimmed = value.trim();
+        if (trimmed) {
+          params = params.append('subaccount', trimmed);
+        }
+      }
+    }
+
+    return this.http.get<ConflictingCodeGroupListResponse>(`${this.baseUrl}/conflicts`, { params });
   }
 
   getMvos(): Observable<RejectedRowMvoSummaryDto[]> {

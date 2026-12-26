@@ -35,6 +35,7 @@ builder.Services.AddScoped<GetLedgerEntryHandler>();
 builder.Services.AddScoped<GetMvosHandler>();
 builder.Services.AddScoped<GetSubaccountsHandler>();
 builder.Services.AddScoped<GetRejectedRowsHandler>();
+builder.Services.AddScoped<GetConflictingCodeGroupsHandler>();
 builder.Services.AddScoped<GetRejectedRowHandler>();
 builder.Services.AddScoped<GetRejectedRowMvosHandler>();
 builder.Services.AddScoped<GetRejectedRowSubaccountsHandler>();

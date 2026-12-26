@@ -8,7 +8,10 @@ import { vi } from 'vitest';
 import { RejectedRowsPage } from './rejected-rows-page';
 import { RejectedRowsApiService } from '../../services/rejected-rows-api.service';
 import { AssetImportResponse, AssetImportService } from '../../services/asset-import.service';
-import { RejectedRowListResponse } from '../../models/rejected-row.model';
+import {
+  ConflictingCodeGroupListResponse,
+  RejectedRowListResponse,
+} from '../../models/rejected-row.model';
 
 describe('RejectedRowsApiService', () => {
   it('serializes multi mvo/subaccount params, omits default sort, and calls facet endpoints', () => {
@@ -74,6 +77,33 @@ describe('RejectedRowsApiService', () => {
     expect(subReq.request.params.getAll('mvo')).toEqual(['Косінов С.В.', 'Іванчук М.І.']);
     subReq.flush([]);
 
+    api
+      .getConflictingCodeGroups({
+        page: 2,
+        pageSize: 50,
+        search: '  стіл  ',
+        mvo: ['Іванчук М.І.', ''],
+        subaccount: ['1014', '1113'],
+      })
+      .subscribe();
+    const conflictsReq = http.expectOne((r) => r.url === '/api/rejected-rows/conflicts');
+    expect(conflictsReq.request.params.get('page')).toBe('2');
+    expect(conflictsReq.request.params.get('pageSize')).toBe('50');
+    expect(conflictsReq.request.params.get('search')).toBe('стіл');
+    expect(conflictsReq.request.params.getAll('mvo')).toEqual(['Іванчук М.І.']);
+    expect(conflictsReq.request.params.getAll('subaccount')).toEqual(['1014', '1113']);
+    conflictsReq.flush({
+      groups: [],
+      page: 2,
+      pageSize: 50,
+      totalGroupCount: 0,
+      totalConflictingRowCount: 0,
+      totalRejectedCount: 0,
+      totalReasonCounts: {},
+      matchingWithoutReasonCount: 0,
+      reasonCounts: {},
+    });
+
     http.verify();
   });
 });
@@ -122,6 +152,77 @@ describe('RejectedRowsPage', () => {
     },
   };
 
+  const sampleConflictsResponse: ConflictingCodeGroupListResponse = {
+    groups: [
+      {
+        code: '10140001',
+        distinctNameCount: 2,
+        distinctNames: ['Стіл письмовий', "Стіл комп'ютерний"],
+        matchedRowIds: ['row-12'],
+        rows: [
+          {
+            id: 'row-12',
+            rowNumber: 12,
+            rawText: 'Стіл письмовий (10140001)',
+            quantity: 1,
+            unit: 'шт',
+            mvo: 'Іванчук М.І.',
+            subaccount: '1014',
+            parsedName: 'Стіл письмовий',
+            parsedCodeCount: 1,
+            issues: [
+              {
+                id: 'issue-c1',
+                reason: 'ConflictingNamesForCode',
+                code: '10140001',
+                relatedRowNumbers: [12, 845],
+              },
+              {
+                id: 'issue-q1',
+                reason: 'InvalidQuantity',
+                code: null,
+                relatedRowNumbers: [12],
+              },
+            ],
+          },
+          {
+            id: 'row-845',
+            rowNumber: 845,
+            rawText: "Стіл комп'ютерний (10140001)",
+            quantity: 2,
+            unit: 'шт',
+            mvo: 'Петренко О.В.',
+            subaccount: '1113',
+            parsedName: "Стіл комп'ютерний",
+            parsedCodeCount: 1,
+            issues: [
+              {
+                id: 'issue-c1',
+                reason: 'ConflictingNamesForCode',
+                code: '10140001',
+                relatedRowNumbers: [12, 845],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    page: 1,
+    pageSize: 25,
+    totalGroupCount: 1,
+    totalConflictingRowCount: 2,
+    totalRejectedCount: 3,
+    totalReasonCounts: {
+      InvalidQuantity: 1,
+      ConflictingNamesForCode: 2,
+    },
+    matchingWithoutReasonCount: 3,
+    reasonCounts: {
+      InvalidQuantity: 1,
+      ConflictingNamesForCode: 2,
+    },
+  };
+
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -129,12 +230,17 @@ describe('RejectedRowsPage', () => {
 
   function setup(overrides?: {
     getRejectedRows?: ReturnType<typeof vi.fn>;
+    getConflictingCodeGroups?: ReturnType<typeof vi.fn>;
     getMvos?: ReturnType<typeof vi.fn>;
     getSubaccounts?: ReturnType<typeof vi.fn>;
     response?: RejectedRowListResponse;
+    conflictsResponse?: ConflictingCodeGroupListResponse;
   }) {
     const response = overrides?.response ?? sampleResponse;
+    const conflictsResponse = overrides?.conflictsResponse ?? sampleConflictsResponse;
     const getRejectedRows = overrides?.getRejectedRows ?? vi.fn().mockReturnValue(of(response));
+    const getConflictingCodeGroups =
+      overrides?.getConflictingCodeGroups ?? vi.fn().mockReturnValue(of(conflictsResponse));
     const getMvos =
       overrides?.getMvos ??
       vi.fn().mockReturnValue(
@@ -158,7 +264,7 @@ describe('RejectedRowsPage', () => {
         provideRouter([{ path: 'rejected', component: RejectedRowsPage }]),
         {
           provide: RejectedRowsApiService,
-          useValue: { getRejectedRows, getMvos, getSubaccounts },
+          useValue: { getRejectedRows, getConflictingCodeGroups, getMvos, getSubaccounts },
         },
         {
           provide: AssetImportService,
@@ -167,7 +273,7 @@ describe('RejectedRowsPage', () => {
       ],
     });
 
-    return { getRejectedRows, getMvos, getSubaccounts, imported$ };
+    return { getRejectedRows, getConflictingCodeGroups, getMvos, getSubaccounts, imported$ };
   }
 
   it('renders desktop table, rejection reasons, filter sidebar with border-l, DesktopOnlyGate, and updates URL on filters & sort', async () => {
@@ -807,5 +913,180 @@ describe('RejectedRowsPage', () => {
     paginationNav = el.querySelector<HTMLElement>('app-table-pagination nav');
     expect(paginationNav).not.toBeNull();
     expect(paginationNav!.classList.contains('opacity-40')).toBe(true);
+  });
+
+  it('groups ConflictingNamesForCode rows by inventory code by default, supports flat view toggle, partial filter indicator, and code/row navigation', async () => {
+    const { getRejectedRows, getConflictingCodeGroups } = setup();
+
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl(
+      '/rejected?reason=ConflictingNamesForCode&mvo=%D0%86%D0%B2%D0%B0%D0%BD%D1%87%D1%83%D0%BA%20%D0%9C.%D0%86.',
+      RejectedRowsPage,
+    );
+    const router = TestBed.inject(Router);
+    harness.detectChanges();
+
+    const el = harness.fixture.nativeElement as HTMLElement;
+    expect(component.isGroupedConflictView()).toBe(true);
+    expect(getConflictingCodeGroups).toHaveBeenCalledWith({
+      page: 1,
+      pageSize: 25,
+      search: '',
+      mvo: ['Іванчук М.І.'],
+      subaccount: [],
+    });
+    expect(getRejectedRows).not.toHaveBeenCalled();
+
+    // Renders grouped conflict card with both distant rows (#12 and #845) side-by-side
+    const groupCards = el.querySelectorAll('[data-conflict-group]');
+    expect(groupCards.length).toBe(1);
+    const groupText = groupCards[0].textContent ?? '';
+    expect(groupText).toContain('10140001');
+    expect(groupText).toContain('2 різні назви');
+    expect(groupText).toContain('2 рядки');
+    expect(groupText).toContain('#12');
+    expect(groupText).toContain('#845');
+    expect(groupText).toContain('Стіл письмовий');
+    expect(groupText).toContain("Стіл комп'ютерний");
+    expect(groupText).toContain('Некоректна кількість');
+    // Partial filter match indicator appears because only row #12 directly matched MVO filter
+    expect(el.querySelector('[data-conflict-partial-match]')?.textContent).toContain(
+      'Збіг фільтра: 1 із 2',
+    );
+    expect(el.querySelectorAll('[data-conflict-direct-match]').length).toBe(1);
+
+    // Switch to flat table view -> syncs view=flat in URL and calls getRejectedRows
+    const flatBtn = el.querySelector<HTMLButtonElement>('[data-conflict-view-flat]')!;
+    flatBtn.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(router.url).toContain('view=flat');
+    expect(component.isGroupedConflictView()).toBe(false);
+    expect(component.isRenderedGroupedView()).toBe(false);
+    expect(getRejectedRows).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'ConflictingNamesForCode', mvo: ['Іванчук М.І.'] }),
+    );
+    expect(el.querySelector('[data-conflict-groups-list]')).toBeNull();
+
+    // Switch back to grouped view -> omits view=flat from URL and calls getConflictingCodeGroups
+    const groupedBtn = el.querySelector<HTMLButtonElement>('[data-conflict-view-grouped]')!;
+    getConflictingCodeGroups.mockClear();
+    groupedBtn.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(router.url).not.toContain('view=');
+    expect(component.isGroupedConflictView()).toBe(true);
+    expect(component.isRenderedGroupedView()).toBe(true);
+    expect(getConflictingCodeGroups).toHaveBeenCalledTimes(1);
+
+    // Clicking a row number inside a conflict group navigates cleanly to #845 and leaves grouped mode
+    const rowButtons = Array.from(
+      el.querySelectorAll<HTMLButtonElement>('[data-conflict-row-number]'),
+    );
+    rowButtons[1].click();
+    await harness.fixture.whenStable();
+    expect(router.url).toBe('/rejected?search=%23845');
+    expect(component.isConflictFilterActive()).toBe(false);
+    expect(component.conflictViewMode()).toBe('grouped');
+    expect(el.querySelector('[data-conflict-view-toggle]')).toBeNull();
+  });
+
+  it('dims smoothly without skeleton/0-0 flash during view transitions, canonicalizes view & sort URL params, and handles out-of-range/401/import reset in conflict mode', async () => {
+    const flat$ = new Subject<RejectedRowListResponse>();
+    const conflicts$ = new Subject<ConflictingCodeGroupListResponse>();
+    const getRejectedRows = vi.fn().mockImplementation(() => flat$.asObservable());
+    const getConflictingCodeGroups = vi.fn().mockImplementation(() => conflicts$.asObservable());
+    const { imported$ } = setup({ getRejectedRows, getConflictingCodeGroups });
+
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl(
+      '/rejected?sortBy=name&sortDir=desc',
+      RejectedRowsPage,
+    );
+    const router = TestBed.inject(Router);
+    harness.detectChanges();
+
+    const el = harness.fixture.nativeElement as HTMLElement;
+    flat$.next(sampleResponse);
+    harness.detectChanges();
+    expect(component.isRenderedGroupedView()).toBe(false);
+    expect(component.rangeStart()).toBe(1);
+    expect(component.rangeEnd()).toBe(1);
+
+    // Switch from flat (with sortBy=name&sortDir=desc) -> ConflictingNamesForCode (grouped):
+    // 1) sortBy/sortDir are stripped from grouped URL
+    // 2) While conflicts$ is pending, NO skeleton flash and NO 0-0 pagination flash occur!
+    component.setReason('ConflictingNamesForCode');
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(router.url).toBe('/rejected?reason=ConflictingNamesForCode');
+    expect(component.loading()).toBe(true);
+    expect(component.isRenderedGroupedView()).toBe(false);
+    expect(el.querySelector('app-table-skeleton')).toBeNull();
+    expect(component.rangeStart()).toBe(1);
+    expect(component.rangeEnd()).toBe(1);
+
+    // Resolve conflicts$ -> atomically swaps to grouped view
+    conflicts$.next(sampleConflictsResponse);
+    harness.detectChanges();
+    expect(component.isRenderedGroupedView()).toBe(true);
+    expect(el.querySelectorAll('[data-conflict-group]').length).toBe(1);
+
+    // Switch to flat on page 2, then back to grouped -> resets to page 1 and dims without skeleton flash
+    const nextFlat$ = new Subject<RejectedRowListResponse>();
+    getRejectedRows.mockReturnValueOnce(nextFlat$.asObservable());
+    component.setConflictViewMode('flat');
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(router.url).toBe('/rejected?reason=ConflictingNamesForCode&view=flat');
+    expect(el.querySelector('app-table-skeleton')).toBeNull();
+    expect(el.querySelectorAll('[data-conflict-group]').length).toBe(1);
+
+    nextFlat$.next({ ...sampleResponse, totalCount: 50, page: 1, pageSize: 25 });
+    harness.detectChanges();
+    expect(component.isRenderedGroupedView()).toBe(false);
+
+    const flatPage2$ = new Subject<RejectedRowListResponse>();
+    getRejectedRows.mockReturnValueOnce(flatPage2$.asObservable());
+    component.goToPage(2);
+    await harness.fixture.whenStable();
+    flatPage2$.next({ ...sampleResponse, totalCount: 50, page: 2, pageSize: 25 });
+    harness.detectChanges();
+    expect(router.url).toBe('/rejected?reason=ConflictingNamesForCode&view=flat&page=2');
+
+    // Out-of-range grouped page recovery & 401 safety
+    const outOfRangeConflicts$ = new Subject<ConflictingCodeGroupListResponse>();
+    getConflictingCodeGroups.mockReturnValueOnce(outOfRangeConflicts$.asObservable());
+    await harness.navigateByUrl('/rejected?reason=ConflictingNamesForCode&page=5');
+    outOfRangeConflicts$.next({ ...sampleConflictsResponse, groups: [], page: 5, totalGroupCount: 1 });
+    harness.detectChanges();
+    expect(el.textContent).toContain('На цій сторінці конфліктних кодів немає');
+
+    const page1Recovery$ = new Subject<ConflictingCodeGroupListResponse>();
+    getConflictingCodeGroups.mockReturnValueOnce(page1Recovery$.asObservable());
+    component.goToFirstPage();
+    await harness.fixture.whenStable();
+    page1Recovery$.next(sampleConflictsResponse);
+    harness.detectChanges();
+    expect(component.page()).toBe(1);
+    expect(el.querySelectorAll('[data-conflict-group]').length).toBe(1);
+
+    // 401 in conflict mode leaves error null and keeps rendered view intact
+    getConflictingCodeGroups.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401 })),
+    );
+    component.loadRows();
+    harness.detectChanges();
+    expect(component.error()).toBeNull();
+    expect(el.querySelectorAll('[data-conflict-group]').length).toBe(1);
+
+    // New Excel import resets filters and view mode back to default /rejected
+    const afterImport$ = new Subject<RejectedRowListResponse>();
+    getRejectedRows.mockReturnValueOnce(afterImport$.asObservable());
+    imported$.next({ importedLedgerEntries: 10, rejectedRows: 0 });
+    await harness.fixture.whenStable();
+    expect(router.url).toBe('/rejected');
+    expect(component.conflictViewMode()).toBe('grouped');
   });
 });

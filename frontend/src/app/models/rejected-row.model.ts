@@ -52,6 +52,26 @@ export interface RejectedRowSubaccountSummaryDto {
   rejectedRowCount: number;
 }
 
+export interface ConflictingCodeGroupDto {
+  code: string;
+  distinctNameCount: number;
+  distinctNames: string[];
+  rows: RejectedRowDto[];
+  matchedRowIds: string[];
+}
+
+export interface ConflictingCodeGroupListResponse {
+  groups: ConflictingCodeGroupDto[];
+  page: number;
+  pageSize: number;
+  totalGroupCount: number;
+  totalConflictingRowCount: number;
+  totalRejectedCount: number;
+  totalReasonCounts: Record<string, number>;
+  matchingWithoutReasonCount: number;
+  reasonCounts: Record<string, number>;
+}
+
 export const REJECTION_REASON_LABELS: Record<RejectionReason, string> = {
   NoValidCodes: 'Немає кодів',
   MissingContext: 'Відсутній контекст',

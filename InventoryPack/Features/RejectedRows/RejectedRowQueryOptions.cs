@@ -27,3 +27,11 @@ public record RejectedRowListQuery(
     int Page = 1,
     int PageSize = 25
 );
+
+public record ConflictingCodeGroupsQuery(
+    string? Search = null,
+    IReadOnlyList<string>? Mvos = null,
+    IReadOnlyList<string>? Subaccounts = null,
+    int Page = 1,
+    int PageSize = 25
+);

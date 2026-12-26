@@ -17,6 +17,9 @@ public static class RejectedRowsEndpoints
         group.MapGet("/", GetPagedAsync)
             .WithSummary("Get paginated rejected rows with search, multi-filters, and sorting");
 
+        group.MapGet("/conflicts", GetConflictingGroupsAsync)
+            .WithSummary("Get paginated ConflictingNamesForCode rejected rows grouped by inventory code");
+
         group.MapGet("/mvos", GetMvosAsync)
             .WithSummary("Get distinct MVOs present in rejected rows");
 
@@ -78,6 +81,42 @@ public static class RejectedRowsEndpoints
             normalizedSubaccounts,
             parsedSortBy,
             parsedSortDir,
+            pageNumber,
+            effectivePageSize);
+
+        var response = await handler.HandleAsync(query, ct);
+        return Results.Ok(response);
+    }
+
+    internal static async Task<IResult> GetConflictingGroupsAsync(
+        string? search,
+        [FromQuery] string[]? mvo,
+        [FromQuery] string[]? subaccount,
+        int? page,
+        int? pageSize,
+        [FromServices] GetConflictingCodeGroupsHandler handler,
+        CancellationToken ct)
+    {
+        var pageNumber = page ?? 1;
+        var effectivePageSize = pageSize ?? 25;
+
+        if (pageNumber < 1 || effectivePageSize is < 1 or > 100)
+        {
+            return Results.BadRequest("Page must be >= 1 and pageSize must be between 1 and 100.");
+        }
+
+        var normalizedMvos = RejectedRowFilterExtensions.NormalizeValues(mvo);
+        var normalizedSubaccounts = RejectedRowFilterExtensions.NormalizeValues(subaccount);
+
+        if (normalizedMvos.Count > MaxFilterValues || normalizedSubaccounts.Count > MaxFilterValues)
+        {
+            return Results.BadRequest($"At most {MaxFilterValues} distinct filter values are allowed per parameter.");
+        }
+
+        var query = new ConflictingCodeGroupsQuery(
+            search,
+            normalizedMvos,
+            normalizedSubaccounts,
             pageNumber,
             effectivePageSize);
 

@@ -40,3 +40,23 @@ public record RejectedRowSubaccountSummaryDto(
     string Subaccount,
     int RejectedRowCount
 );
+
+public record ConflictingCodeGroupDto(
+    string Code,
+    int DistinctNameCount,
+    IReadOnlyList<string> DistinctNames,
+    IReadOnlyList<RejectedRowDto> Rows,
+    IReadOnlyList<Guid> MatchedRowIds
+);
+
+public record ConflictingCodeGroupListResponse(
+    IReadOnlyList<ConflictingCodeGroupDto> Groups,
+    int Page,
+    int PageSize,
+    int TotalGroupCount,
+    int TotalConflictingRowCount,
+    int TotalRejectedCount,
+    IReadOnlyDictionary<string, int> TotalReasonCounts,
+    int MatchingWithoutReasonCount,
+    IReadOnlyDictionary<string, int> ReasonCounts
+);
